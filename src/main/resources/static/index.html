@@ -6,26 +6,63 @@
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 </head>
 <body>
-<h3>몬스터 잡기 테스트</h3>
-<label>몬스터 ID <input type="number" id="monsterId" value="1"></label>
-<button id="captureBtn">잡기!</button>
+<h3>현재 등장한 몬스터 <small id="wsStatus"></small></h3>
+<div id="monsterCard" style="white-space: pre-line;">아직 등장한 몬스터가 없어요</div>
+
+<p>
+    <label>내 ID <input type="number" id="memberId" value="1"></label>
+    <button id="captureBtn" disabled>잡기!</button>
+</p>
 <pre id="result"></pre>
 
-<h3>서버 알림 <small id="wsStatus"></small></h3>
+<h3>서버 알림</h3>
 <pre id="events"></pre>
 
 <script>
-    // ===== 클릭 API =====
+    // ===== 현재 몬스터 =====
+    let currentSpawnId = null;
+    let countdownTimer;
+
+    function showMonster(m) {
+        clearInterval(countdownTimer);
+        currentSpawnId = m.spawnId;
+        $('#captureBtn').prop('disabled', false);
+        const expiresAt = new Date(m.expiresAt).getTime();
+
+        function render() {
+            const remain = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+            if (remain === 0) {
+                clearInterval(countdownTimer);
+                currentSpawnId = null;
+                $('#captureBtn').prop('disabled', true);
+                $('#monsterCard').text('몬스터가 사라졌어요');
+                return;
+            }
+            $('#monsterCard').text(
+                m.monsterName + ' (spawnId=' + m.spawnId + ')\n' +
+                '잡을 수 있는 인원: ' + m.maxCatcher + '명 / 보상: ' + m.rewardPoint + '점\n' +
+                '남은 시간: ' + remain + '초'
+            );
+        }
+
+        render();
+        countdownTimer = setInterval(render, 1000);
+    }
+
+    // ===== 잡기 버튼 =====
     $('#captureBtn').on('click', function () {
-        const monsterId = $('#monsterId').val();
+        if (currentSpawnId === null) {
+            return;
+        }
         $.ajax({
-            url: '/api/v1/monsters/' + monsterId + '/click',
+            url: '/api/v1/spawns/' + currentSpawnId + '/click',
             type: 'POST',
+            headers: {'X-Member-Id': $('#memberId').val()},
             success: function (res) {
                 $('#result').text(JSON.stringify(res, null, 2));
             },
             error: function (xhr) {
-                $('#result').text('실패: ' + xhr.status);
+                $('#result').text('실패: ' + xhr.status + ' ' + xhr.responseText);
             }
         });
     });
@@ -54,6 +91,14 @@
 
         ws.onmessage = function (e) {
             appendEvent(e.data);
+            try {
+                const msg = JSON.parse(e.data);
+                if (msg.type === 'SPAWN') {
+                    showMonster(msg);
+                }
+            } catch (err) {
+                // echo 같은 JSON이 아닌 메시지는 무시
+            }
         };
 
         ws.onclose = function () {
