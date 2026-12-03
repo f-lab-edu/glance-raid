@@ -1,0 +1,1 @@
+CREATE INDEX idx_spawn_expires_at ON spawn (expires_at);
